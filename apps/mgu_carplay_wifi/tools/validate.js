@@ -65,6 +65,10 @@ function validate() {
     var pkg = readJson('apps/mgu_carplay_wifi/package/package.json');
     assert.strictEqual(pkg.name, 'mgu_carplay_wifi');
     assert.ok(Array.isArray(pkg.mguHmi) && pkg.mguHmi.indexOf('ID7') >= 0 && pkg.mguHmi.indexOf('ID8') >= 0);
+    assert.ok(Array.isArray(pkg.files) && pkg.files.indexOf('javascript') >= 0, 'package.json files[] must include javascript');
+
+    var appSrc = fs.readFileSync(path.join(ROOT, 'apps/mgu_carplay_wifi/src/app.js'), 'utf8');
+    assert.ok(appSrc.indexOf('class CarPlayWifiApp extends OnlineApp') >= 0, 'app.js must use class CarPlayWifiApp extends OnlineApp');
 
     // 4. Zero BMW SDK files
     assert.ok(!fs.existsSync(path.join(ROOT, 'apps/mgu_carplay_wifi/package/node_modules/oap-sdk')), 'Must not ship oap-sdk');

@@ -8,7 +8,7 @@ var DEFAULT_CONFIG = {
     mode: 'auto',
     band: '5ghz',
     channel: 0,
-    applyOnBoot: true,
+    applyOnBoot: false,
     backend: 'auto'
 };
 
