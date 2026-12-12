@@ -1,0 +1,17 @@
+{
+  "SID_CPWIFI_TITLE": "CarPlay Wi-Fi",
+  "SID_CPWIFI_CARPLAY_WI_FI": "CarPlay Wi-Fi",
+  "SID_CPWIFI_CURRENT_LINK": "Текущий канал",
+  "SID_CPWIFI_BAND": "Диапазон",
+  "SID_CPWIFI_5_GHZ_CHANNEL": "Канал 5 ГГц",
+  "SID_CPWIFI_2_4_GHZ_CHANNEL": "Канал 2.4 ГГц",
+  "SID_CPWIFI_APPLY_ON_BOOT": "Применять при старте",
+  "SID_CPWIFI_APPLY_NOW": "Применить сейчас",
+  "SID_CPWIFI_RESET_TO_AUTO": "Сбросить в Авто",
+  "SID_CPWIFI_DIAGNOSTICS": "Диагностика",
+  "SID_CPWIFI_CONFIRM_APPLY": "Применить настройки Wi-Fi?",
+  "SID_CPWIFI_CARPLAY_WILL_RECONNECT_BRIEFLY_IF_NEEDED": "CarPlay сейчас активен. Применение может кратковременно переподключить iPhone.",
+  "SID_CPWIFI_CANCEL": "Отмена",
+  "SID_CPWIFI_APPLY": "Применить",
+  "SID_CPWIFI_RUN_DIAGNOSTICS": "Собрать диагностику"
+}

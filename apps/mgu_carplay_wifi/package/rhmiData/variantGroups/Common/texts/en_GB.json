@@ -1,0 +1,17 @@
+{
+  "SID_CPWIFI_TITLE": "CarPlay Wi-Fi",
+  "SID_CPWIFI_CARPLAY_WI_FI": "CarPlay Wi-Fi",
+  "SID_CPWIFI_CURRENT_LINK": "Current link",
+  "SID_CPWIFI_BAND": "Band",
+  "SID_CPWIFI_5_GHZ_CHANNEL": "5 GHz channel",
+  "SID_CPWIFI_2_4_GHZ_CHANNEL": "2.4 GHz channel",
+  "SID_CPWIFI_APPLY_ON_BOOT": "Apply on boot",
+  "SID_CPWIFI_APPLY_NOW": "Apply now",
+  "SID_CPWIFI_RESET_TO_AUTO": "Reset to Auto",
+  "SID_CPWIFI_DIAGNOSTICS": "Diagnostics",
+  "SID_CPWIFI_CONFIRM_APPLY": "Confirm apply",
+  "SID_CPWIFI_CARPLAY_WILL_RECONNECT_BRIEFLY_IF_NEEDED": "CarPlay will reconnect briefly if needed.",
+  "SID_CPWIFI_CANCEL": "Cancel",
+  "SID_CPWIFI_APPLY": "Apply",
+  "SID_CPWIFI_RUN_DIAGNOSTICS": "Run diagnostics"
+}

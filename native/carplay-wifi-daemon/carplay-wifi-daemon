@@ -1,0 +1,2 @@
+#!/bin/sh
+exec "${MGU_NODE:-/usr/bin/node}" "$(cd "$(dirname "$0")" && pwd)/daemon.js" "$@"

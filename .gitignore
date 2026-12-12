@@ -1,0 +1,6 @@
+*.tgz
+*.mgu
+node_modules/
+dist/
+.DS_Store
+._*

@@ -1,0 +1,15 @@
+[Unit]
+Description=CarPlay Wi-Fi channel and band manager for BMW MGU
+RequiresMountsFor=/var/opt
+After=local-fs.target dbus.service
+
+[Service]
+ExecStart=/var/opt/carplay-wifi-daemon/current/carplay-wifi-daemon
+Restart=always
+RestartSec=5
+Slice=standard.slice
+Nice=10
+StandardOutput=journal
+
+[Install]
+WantedBy=multi-user.target

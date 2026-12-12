@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "components": [
+    {
+      "id": "carplay-wifi-daemon",
+      "kind": "tool",
+      "path": "native/carplay-wifi-daemon",
+      "mguHmi": ["ID7", "ID8"],
+      "uninstallable": true
+    },
+    {
+      "id": "mgu_carplay_wifi",
+      "kind": "app",
+      "path": "apps/mgu_carplay_wifi",
+      "build": "unit",
+      "title": "CarPlay Wi-Fi",
+      "description": "Change the Wi-Fi channel and frequency band used by Wireless CarPlay on BMW MGU (iDrive 7 / iDrive 8)",
+      "texts": {
+        "ru": {
+          "title": "CarPlay Wi-Fi",
+          "description": "Настройка канала и диапазона Wi-Fi для беспроводного CarPlay на BMW MGU (iDrive 7 / iDrive 8)"
+        }
+      },
+      "mguHmi": ["ID7", "ID8"],
+      "requires": { "carplay-wifi-daemon": "0.1.0" },
+      "uninstallable": true
+    }
+  ]
+}

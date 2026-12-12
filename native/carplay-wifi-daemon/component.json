@@ -1,0 +1,27 @@
+{
+  "id": "carplay-wifi-daemon",
+  "kind": "tool",
+  "version": "0.1.0",
+  "title": "CarPlay Wi-Fi Daemon",
+  "description": "Root daemon for inspecting and configuring BMW MGU Wireless CarPlay Wi-Fi channel and band",
+  "mguHmi": ["ID7", "ID8"],
+  "optional": false,
+  "uninstallable": true,
+  "files": [
+    { "path": "carplay-wifi-daemon", "from": "carplay-wifi-daemon", "mode": "0755" },
+    { "path": "daemon.js", "from": "daemon.js", "mode": "0644" },
+    { "path": "channels.js", "from": "channels.js", "mode": "0644" },
+    { "path": "config.js", "from": "config.js", "mode": "0644" },
+    { "path": "wifi_inspect.js", "from": "wifi_inspect.js", "mode": "0644" },
+    { "path": "wifi_apply.js", "from": "wifi_apply.js", "mode": "0644" },
+    { "path": "diag.js", "from": "diag.js", "mode": "0644" }
+  ],
+  "units": [
+    { "name": "carplay-wifi-daemon.service", "from": "systemd/carplay-wifi-daemon.service" }
+  ],
+  "enable": [
+    { "unit": "carplay-wifi-daemon.service", "target": "multi-user.target" }
+  ],
+  "recmgr": ["carplay-wifi-daemon"],
+  "restart": ["carplay-wifi-daemon.service"]
+}
