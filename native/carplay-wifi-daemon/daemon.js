@@ -9,7 +9,7 @@ var wifiInspect = require('./wifi_inspect.js');
 var wifiApply = require('./wifi_apply.js');
 var diagMod = require('./diag.js');
 
-var VERSION = '0.1.0';
+var VERSION = '0.1.1';
 var DEFAULT_SOCKET = process.env.CARPLAY_WIFI_SOCKET || '/dev/shm/carplay-wifi-daemon/control.sock';
 var DEFAULT_CONFIG = process.env.CARPLAY_WIFI_CONFIG || '/var/opt/carplay-wifi-daemon/config.json';
 var DEFAULT_DIAG = process.env.CARPLAY_WIFI_DIAG || '/var/opt/carplay-wifi-daemon/diag-latest.json';
@@ -182,7 +182,15 @@ CarPlayWifiDaemon.prototype.start = function () {
     var self = this;
     return new Promise(function (resolve, reject) {
         if (!isNamedPipe(self.socketPath)) {
-            configMod.mkdirp(path.dirname(self.socketPath), 493);
+            var sockDir = path.dirname(self.socketPath);
+            configMod.mkdirp(sockDir, 493);
+            if (process.platform !== 'win32') {
+                try {
+                    fs.chmodSync(sockDir, 493); // 0755, unaffected by systemd umask
+                } catch (e) {
+                    // ignore
+                }
+            }
             try {
                 fs.unlinkSync(self.socketPath);
             } catch (e) {

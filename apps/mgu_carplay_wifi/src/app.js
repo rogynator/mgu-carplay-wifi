@@ -1,5 +1,7 @@
 'use strict';
 
+var fs = require('fs');
+var path = require('path');
 var OnlineApp = require('oap-sdk/src/core/OnlineApp.js');
 var logging = require('oap-sdk/src/logging/logging');
 var someipBuilders = require('oap-sdk/src/someip/someipBuilders');
@@ -7,10 +9,56 @@ var DaemonClient = require('./client.js').DaemonClient;
 var i18n = require('./i18n.js');
 var view = require('./view.js');
 
-var logger = (logging.getSDKLogger && logging.getSDKLogger()) || (logging.getLogger && logging.getLogger('mgu_carplay_wifi')) || console;
+var sdkLogger = (logging.getSDKLogger && logging.getSDKLogger()) || (logging.getLogger && logging.getLogger('mgu_carplay_wifi')) || console;
+var DATA_DIR = process.env.CARPLAY_WIFI_DATA_DIR || path.join(__dirname, '..', '..', 'data');
+var LOG_FILE = path.join(DATA_DIR, 'mgu_carplay_wifi.log');
+var MAX_LOG_BYTES = 131072;
+
 var SOCKET = process.env.CARPLAY_WIFI_SOCKET || '/dev/shm/carplay-wifi-daemon/control.sock';
 var PRESS_DEDUPE_MS = 250;
+var HIDE_SETTLE_MS = 800;
+var ENTRY_TWICE_MS = 3000;
 var ROW_KEY = 2;
+
+function writeLogFile(level, msg) {
+    try {
+        if (!fs.existsSync(DATA_DIR)) {
+            return;
+        }
+        try {
+            var st = fs.statSync(LOG_FILE);
+            if (st && st.size > MAX_LOG_BYTES) {
+                fs.renameSync(LOG_FILE, LOG_FILE + '.1');
+            }
+        } catch (e) {
+            // file may not exist yet
+        }
+        fs.appendFileSync(LOG_FILE, new Date().toISOString() + ' ' + level + ' ' + msg + '\n');
+    } catch (e) {
+        // ignore logging failures
+    }
+}
+
+var logger = {
+    info: function (msg) {
+        writeLogFile('INFO', msg);
+        if (sdkLogger && typeof sdkLogger.info === 'function') {
+            sdkLogger.info(msg);
+        }
+    },
+    warn: function (msg) {
+        writeLogFile('WARN', msg);
+        if (sdkLogger && typeof sdkLogger.warn === 'function') {
+            sdkLogger.warn(msg);
+        }
+    },
+    error: function (msg) {
+        writeLogFile('ERROR', msg);
+        if (sdkLogger && typeof sdkLogger.error === 'function') {
+            sdkLogger.error(msg);
+        }
+    }
+};
 
 var S = {
     main: 'ST_OnlineApps_CpWifiMain',
@@ -40,6 +88,27 @@ var C = {
     confirmOk: 'cpwConfirmOk',
     diagSummary: 'cpwDiagSummary',
     diagRun: 'cpwDiagRun'
+};
+
+var STATE_OF_COMPONENT = {
+    cpwStatus: S.main,
+    cpwCurrentLink: S.main,
+    cpwBandNav: S.main,
+    cpwCh5Nav: S.main,
+    cpwCh24Nav: S.main,
+    cpwBootToggle: S.main,
+    cpwApplyBtn: S.main,
+    cpwResetBtn: S.main,
+    cpwDiagNav: S.main,
+    cpwNote: S.main,
+    cpwBandList: S.band,
+    cpwCh5List: S.ch5,
+    cpwCh24List: S.ch24,
+    cpwConfirmText: S.confirm,
+    cpwConfirmCancel: S.confirm,
+    cpwConfirmOk: S.confirm,
+    cpwDiagSummary: S.diag,
+    cpwDiagRun: S.diag
 };
 
 var ID8_CELLS = {
@@ -80,6 +149,7 @@ class CarPlayWifiApp extends OnlineApp {
     constructor() {
         super();
         this._states = {};
+        this._stateNames = [];
         this._components = {};
         this._actionById = {};
         this._written = {};
@@ -88,8 +158,11 @@ class CarPlayWifiApp extends OnlineApp {
         this._valuesIn = {};
         this._valuesSent = {};
         this._visibleStates = {};
+        this._hideTimer = null;
         this._visible = false;
         this._sawForeground = false;
+        this._appReady = false;
+        this._entryOpen = null;
         this._hmi = 'ID7';
         this._connected = false;
         this._state = null;
@@ -100,6 +173,7 @@ class CarPlayWifiApp extends OnlineApp {
 
         var self = this;
         this._client.on('connect', function () {
+            logger.info('daemon connected');
             self._connected = true;
             self._render();
         });
@@ -113,13 +187,14 @@ class CarPlayWifiApp extends OnlineApp {
             self._render();
         });
         this._client.on('down', function () {
+            logger.info('daemon disconnected');
             self._connected = false;
             self._render();
         });
 
         this.on('initialized', function () {
             self._appInitialized().catch(function (err) {
-                logger.error('mgu_carplay_wifi init failed: ' + (err && err.message));
+                logger.error('mgu_carplay_wifi init failed: ' + (err && (err.stack || err.message || err)));
             });
         });
         this.on('entryPointExecute', function (uuid) {
@@ -135,41 +210,51 @@ class CarPlayWifiApp extends OnlineApp {
             self._handleShutdown(reason);
         });
         this.on('error', function (err) {
-            logger.warn('OnlineApp error: ' + (err && err.message));
+            logger.warn('OnlineApp error: ' + (err && (err.stack || err.message || err)));
         });
     }
 }
 
 CarPlayWifiApp.prototype._appInitialized = function () {
     var self = this;
-    logger.info('mgu_carplay_wifi starting');
+    logger.info('mgu_carplay_wifi starting (startReason=' + (self.startReason || 'unknown') + ')');
     self._client.connect();
     if (!self.rhmiApplication) {
-        return self.initialized();
+        logger.info('no RhmiApplication for this start reason; initializing without UI');
+        return self.initialized().then(function () {
+            self._appReady = true;
+        });
     }
     var foregroundStart = self._startedForeground();
     return self._setupRhmi()
-        .then(function () { return self._setupLanguage(); })
-        .then(function () { return self._registerEntryPoints(); })
         .then(function () {
-            if (foregroundStart) {
+            // Non-blocking: HMIContext waitUntilAvailable() must never delay initialized().
+            self._setupLanguage();
+            return self._registerEntryPoints();
+        })
+        .then(function () {
+            if (foregroundStart && typeof self.registerActive === 'function') {
                 self.registerActive();
             }
             return self.initialized();
         })
         .then(function () {
+            self._appReady = true;
+            logger.info('mgu_carplay_wifi initialized (hmi=' + self._hmi + ', fg=' + foregroundStart + ')');
             if (foregroundStart) {
                 self._sawForeground = true;
                 self._setVisible(true);
             }
-            return self._startingValues([S.main]);
-        })
-        .then(function () {
             var lastUuid = self.getLastExecutedEntryPointUuid && self.getLastExecutedEntryPointUuid();
-            if (lastUuid) {
-                return self._onEntryPointExecute(lastUuid, foregroundStart);
-            }
-            return undefined;
+            return self._startingValues([S.main]).then(function () {
+                if (lastUuid) {
+                    return self._onEntryPointExecute(lastUuid, foregroundStart);
+                }
+                if (foregroundStart) {
+                    return self._openState(S.main);
+                }
+                return undefined;
+            });
         });
 };
 
@@ -187,6 +272,7 @@ CarPlayWifiApp.prototype._setupLanguage = function () {
         : [['de.bmw.infotainment.hmi.hmicontext.HMIContext', 'HMI_CID'], ['de.bmw.infotainment.hmi.hmicontext2.HMIContext2', '1']];
     var onLang = function (v) {
         if (i18n.setHmiLanguage(v)) {
+            logger.info('display language ' + v + ': ' + i18n.language());
             self._written = {};
             self._render();
         }
@@ -203,9 +289,12 @@ CarPlayWifiApp.prototype._setupLanguage = function () {
             .then(function () { return proxy.currentDisplayLanguage.subscribe(onLang); })
             .then(function () { return proxy.currentDisplayLanguage.getValue(); })
             .then(onLang)
-            .catch(function () { return follow(idx + 1); });
+            .catch(function (err) {
+                logger.warn('display language unavailable from ' + pair[0] + ': ' + (err && err.message));
+                return follow(idx + 1);
+            });
     };
-    return follow(0);
+    follow(0);
 };
 
 CarPlayWifiApp.prototype._setupRhmi = function () {
@@ -221,10 +310,14 @@ CarPlayWifiApp.prototype._setupRhmi = function () {
             return Promise.reject(new Error('uiDescription missing ' + sName));
         }
     }
+    self._stateNames = stateNames;
     self._hmi = byName('cpwHmiID8') ? 'ID8' : 'ID7';
 
     Object.keys(C).forEach(function (k) {
         self._components[C[k]] = byName(C[k]);
+        if (!self._components[C[k]]) {
+            logger.warn('BIND MISS: ' + C[k] + ' not found in uiDescription');
+        }
     });
 
     self._bind(C.bandNav, function () { self._openState(S.band); });
@@ -301,6 +394,7 @@ CarPlayWifiApp.prototype._setupRhmi = function () {
     });
 
     rhmi.on('restoreHmi', function () {
+        logger.info('RESTORE_HMI: re-pushing page content');
         self._written = {};
         self._render();
     });
@@ -308,15 +402,21 @@ CarPlayWifiApp.prototype._setupRhmi = function () {
     stateNames.forEach(function (name) {
         self._states[name].on('visible', function (ev) {
             if (isTrue(ev && ev.visible)) {
+                clearTimeout(self._hideTimer);
+                self._hideTimer = null;
                 self._visibleStates[name] = true;
                 self._sawForeground = true;
                 self._setVisible(true);
                 self._startingValues([name]).then(function () { self._render(); });
             } else {
                 delete self._visibleStates[name];
-                if (Object.keys(self._visibleStates).length === 0) {
-                    self._setVisible(false);
-                }
+                clearTimeout(self._hideTimer);
+                self._hideTimer = setTimeout(function () {
+                    self._hideTimer = null;
+                    if (Object.keys(self._visibleStates).length === 0) {
+                        self._setVisible(false);
+                    }
+                }, HIDE_SETTLE_MS);
             }
         });
     });
@@ -336,22 +436,33 @@ CarPlayWifiApp.prototype._registerEntryPoints = function () {
     var desc = ours.getDescription();
     return ours.init()
         .then(function () { return self.rhmiApplication.mapEntryState(desc.uuid, self._states[S.main]); })
-        .then(function () { return ours.setAvailability('ENABLED'); });
+        .then(function () { return ours.setAvailability('ENABLED'); })
+        .then(function () { logger.info('entry point ' + desc.name + ' ENABLED'); });
 };
 
 CarPlayWifiApp.prototype._onEntryPointExecute = function (uuid, fallback) {
     var self = this;
-    if (!self.rhmiApplication || !uuid) {
+    if (self._shutdownPromise || !self.rhmiApplication || !uuid) {
         return Promise.resolve();
+    }
+    var last = self._entryOpen;
+    if (last && last.uuid === uuid && Date.now() - last.at < ENTRY_TWICE_MS) {
+        return last.done;
     }
     self._sawForeground = true;
     self._setVisible(true);
-    return Promise.resolve(self.rhmiApplication.openEntryState(uuid)).catch(function () {
-        if (fallback) {
-            return self._openState(S.main);
-        }
-        return undefined;
-    });
+    var done = self._startingValues([S.main])
+        .then(function () { return self.rhmiApplication.openEntryState(uuid); })
+        .catch(function (err) {
+            var msg = String(err && (err.message || err));
+            logger.warn('openEntryState failed: ' + msg);
+            if (!self._shutdownPromise && fallback) {
+                return self._openState(S.main);
+            }
+            return undefined;
+        });
+    self._entryOpen = { uuid: uuid, at: Date.now(), done: done };
+    return done;
 };
 
 CarPlayWifiApp.prototype._startingValues = function (names) {
@@ -360,14 +471,28 @@ CarPlayWifiApp.prototype._startingValues = function (names) {
     pending.forEach(function (n) {
         self._valuesSent[n] = Promise.resolve()
             .then(function () { return self._states[n].updateResources(); })
-            .catch(function () { /* ignore */ })
+            .catch(function (err) {
+                logger.warn('starting values of ' + n + ' failed: ' + (err && err.message));
+            })
             .then(function () { self._valuesIn[n] = true; });
     });
-    return Promise.all(names.map(function (n) { return self._valuesSent[n]; }));
+    return Promise.all(names.map(function (n) { return self._valuesSent[n]; })).then(function () {
+        if (pending.length) {
+            self._render();
+        }
+    });
+};
+
+CarPlayWifiApp.prototype._writable = function (name) {
+    var st = STATE_OF_COMPONENT[name];
+    return !st || !!this._valuesIn[st];
 };
 
 CarPlayWifiApp.prototype._openState = function (name) {
     var self = this;
+    if (self._shutdownPromise) {
+        return Promise.resolve();
+    }
     return self._startingValues([name]).then(function () {
         return self.rhmiApplication.openState(self._states[name] || name);
     }).catch(function (err) {
@@ -419,17 +544,19 @@ CarPlayWifiApp.prototype._set = function (name, cell, value, type, row) {
         cell = ID8_CELLS[cell] || cell;
     }
     var key = name + '.' + r + '.' + cell;
-    if (!comp || this._written[key] === value) {
+    if (!comp || !this._writable(name) || this._written[key] === value) {
         return;
     }
     this._written[key] = value;
-    Promise.resolve(comp.setValue(r, cell, value, type)).catch(function () {});
+    Promise.resolve(comp.setValue(r, cell, value, type)).catch(function (err) {
+        logger.warn('render ' + key + ' failed: ' + (err && err.message));
+    });
 };
 
 CarPlayWifiApp.prototype._show = function (name, visible) {
     var comp = this._components[name];
     var key = name + '.visible';
-    if (!comp || this._written[key] === visible) {
+    if (!comp || !this._writable(name) || this._written[key] === visible) {
         return;
     }
     this._written[key] = visible;
@@ -453,8 +580,11 @@ CarPlayWifiApp.prototype._stateRow = function (name, left, right) {
 CarPlayWifiApp.prototype._renderList = function (name, rows) {
     var self = this;
     var comp = self._components[name];
+    if (!comp || !self._writable(name)) {
+        return;
+    }
     self._show(name, rows.length > 0);
-    if (!comp || self._sizing[name]) {
+    if (self._sizing[name]) {
         return;
     }
     var countKey = name + '.rows';
@@ -520,14 +650,34 @@ CarPlayWifiApp.prototype._render = function () {
 };
 
 CarPlayWifiApp.prototype._setVisible = function (visible) {
-    if (this._visible === visible) {
+    if (this._shutdownPromise || this._visible === visible) {
         return;
     }
     this._visible = visible;
+    clearTimeout(this._hideTimer);
+    this._hideTimer = null;
+    if (!visible) {
+        this._entryOpen = null;
+    }
+    logger.info('screen ' + (visible ? 'visible' : 'hidden'));
     if (visible) {
         this._client.refresh();
         this._render();
     }
+    if (!this._appReady && !this._initialized) {
+        return;
+    }
+    var methods = visible
+        ? ['registerActive', 'registerHmiVisible']
+        : ['unregisterHmiVisible', 'registerInactive'];
+    var self = this;
+    methods.forEach(function (m) {
+        if (typeof self[m] === 'function') {
+            Promise.resolve(self[m]()).catch(function (err) {
+                logger.warn(m + ' failed: ' + (err && err.message));
+            });
+        }
+    });
 };
 
 CarPlayWifiApp.prototype._handleShutdown = function (reason) {
@@ -535,13 +685,32 @@ CarPlayWifiApp.prototype._handleShutdown = function (reason) {
         return this._shutdownPromise;
     }
     logger.info('mgu_carplay_wifi shutting down (' + (reason || 'unknown') + ')');
+    clearTimeout(this._hideTimer);
+    this._hideTimer = null;
     this._client.close();
     var destroy = typeof this.destroyBundles === 'function' ? this.destroyBundles() : Promise.resolve();
-    this._shutdownPromise = Promise.resolve(destroy).catch(function () {});
+    this._shutdownPromise = Promise.resolve(destroy)
+        .catch(function (err) {
+            logger.info('destroyBundles: ' + (err && err.message));
+        })
+        .then(function () {
+            if (process.env.CARPLAY_WIFI_NO_EXIT !== '1') {
+                process.exit(0);
+            }
+        });
     return this._shutdownPromise;
 };
 
+if (process.env.CARPLAY_WIFI_NO_EXIT !== '1') {
+    process.on('uncaughtException', function (err) {
+        logger.error('uncaughtException: ' + (err && (err.stack || err.message || err)));
+    });
+    process.on('unhandledRejection', function (reason) {
+        logger.error('unhandledRejection: ' + (reason && (reason.stack || reason.message || reason)));
+    });
+}
+
 var app = new CarPlayWifiApp();
 app.start().catch(function (err) {
-    logger.error('mgu_carplay_wifi failed to start: ' + (err && err.message));
+    logger.error('mgu_carplay_wifi failed to start: ' + (err && (err.stack || err.message || err)));
 });

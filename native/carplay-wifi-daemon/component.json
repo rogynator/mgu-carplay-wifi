@@ -1,7 +1,7 @@
 {
   "id": "carplay-wifi-daemon",
   "kind": "tool",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "title": "CarPlay Wi-Fi Daemon",
   "description": "Root daemon for inspecting and configuring BMW MGU Wireless CarPlay Wi-Fi channel and band",
   "mguHmi": ["ID7", "ID8"],

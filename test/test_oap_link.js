@@ -71,17 +71,28 @@ function run() {
         var link = require(path.join(toolsDir, 'oap_link.js'));
         var donorMod = require(path.join(testDir, 'synthetic_donor.js'));
 
+        var appDir = path.join(ROOT, 'apps', 'mgu_carplay_wifi');
+        var appMeta = JSON.parse(fs.readFileSync(path.join(appDir, 'mgu-app.json'), 'utf8'));
         var donorFile = path.join(tmpDir, 'donor.tgz');
-        var srcTgz = path.join(tmpDir, 'mgu_carplay_wifi@0.1.0.src.tgz');
-        var outTgz = path.join(tmpDir, 'mgu_carplay_wifi@0.1.0.tgz');
+        var srcTgz = path.join(tmpDir, appMeta.id + '@' + appMeta.version + '.src.tgz');
+        var outTgz = path.join(tmpDir, appMeta.id + '@' + appMeta.version + '.tgz');
 
         donorMod.tgz(donorFile, { main: 'javascript/entry.js' });
-        var appDir = path.join(ROOT, 'apps', 'mgu_carplay_wifi');
         var packed = link.packSource(appDir, srcTgz);
         assert.ok(packed.length > 0, 'packSource must pack files');
 
         var built = link.build(appDir, outTgz, { donors: [donorFile] });
         assert.ok(built.bytes > 0, 'link.build must produce bundle');
+
+        // Also verify fastStart linking for both ID7 (24.10.2) and ID8 (50.24.2) shapes
+        ['24.10.2', '50.24.2'].forEach(function (shape) {
+            Object.assign(link.KNOWN_SDK, donorMod.fastKnown(null, shape === '50.24.2', shape));
+            var fastDonor = path.join(tmpDir, 'fast-' + shape + '.tgz');
+            var fastOut = path.join(tmpDir, 'fast-out-' + shape + '.tgz');
+            donorMod.fastTgz(fastDonor, shape);
+            var fastBuilt = link.build(appDir, fastOut, { donors: [fastDonor] });
+            assert.ok(fastBuilt.fastStart && fastBuilt.fastStart.joynr === false, 'fastStart must strip joynr for ' + shape);
+        });
 
         var entries = listTarEntries(outTgz);
         [

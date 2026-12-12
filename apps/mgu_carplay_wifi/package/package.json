@@ -1,13 +1,13 @@
 {
   "name": "mgu_carplay_wifi",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Change the Wi-Fi channel and frequency band used by Wireless CarPlay on BMW MGU (iDrive 7 / iDrive 8)",
   "private": false,
   "main": "javascript/runner.js",
   "oapAppSettings": {
-    "maxDiskUsage": 10485760,
-    "cpuLimit": 20,
-    "memoryThresholdKB": 65536,
+    "maxDiskUsage": 26214400,
+    "cpuLimit": 30,
+    "memoryThresholdKB": 131072,
     "priority": "PRIO_MEDIUM",
     "visibility": "FOREGROUND",
     "latencyClass": "FOREGROUND",

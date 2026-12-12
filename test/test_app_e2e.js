@@ -47,6 +47,8 @@ function run() {
         ? '\\\\.\\pipe\\cpw-e2e-' + HMI + '-' + process.pid + '-' + Date.now()
         : path.join(tmpDir, 'control.sock');
     process.env.CARPLAY_WIFI_SOCKET = sockPath;
+    process.env.CARPLAY_WIFI_DATA_DIR = tmpDir;
+    process.env.CARPLAY_WIFI_NO_EXIT = '1';
 
     var cmdCalls = [];
     var mockExec = function (bin, args) {
@@ -159,8 +161,10 @@ function run() {
 
     var rhmi = new Rhmi();
     var langCallback = null;
+    var resolveLangAvail = null;
     var appInstance = null;
     var destroyedBundles = false;
+    var hmiVisibleCalls = 0;
 
     // Faithful ES6 class OnlineApp stand-in
     class FakeOnlineApp extends EventEmitter {
@@ -179,6 +183,9 @@ function run() {
         }
         initialized() { return Promise.resolve(); }
         registerActive() { return Promise.resolve(); }
+        registerInactive() { return Promise.resolve(); }
+        registerHmiVisible() { hmiVisibleCalls += 1; return Promise.resolve(); }
+        unregisterHmiVisible() { return Promise.resolve(); }
         getLastExecutedEntryPointUuid() { return appDesc.application.entryPoints[0].uuid; }
         getEntryPoints() {
             return [{
@@ -204,7 +211,10 @@ function run() {
             buildTypedProxy: function () {
                 return Promise.resolve({
                     init: function () { return Promise.resolve(); },
-                    waitUntilAvailable: function () { return Promise.resolve(); },
+                    // Gate availability to verify startup NEVER blocks on HMIContext!
+                    waitUntilAvailable: function () {
+                        return new Promise(function (resolve) { resolveLangAvail = resolve; });
+                    },
                     currentDisplayLanguage: {
                         subscribe: function (cb) { langCallback = cb; return Promise.resolve(); },
                         getValue: function () { return Promise.resolve('en_GB'); }
@@ -233,7 +243,15 @@ function run() {
             }, 3000, 'initial CarPlay ch 36 status');
         })
         .then(function () {
-            // Switch to Russian
+            // Startup succeeded EVEN WHILE HMIContext waitUntilAvailable() is still pending!
+            assert.ok(hmiVisibleCalls >= 1, 'registerHmiVisible should be called on foreground start');
+            assert.ok(fs.existsSync(path.join(tmpDir, 'mgu_carplay_wifi.log')), 'diagnostic log file should be written');
+            // Now let HMIContext become available and switch to Russian
+            assert.strictEqual(typeof resolveLangAvail, 'function', 'HMIContext proxy should have been requested');
+            resolveLangAvail();
+            return waitFor(function () { return typeof langCallback === 'function'; }, 2000, 'lang subscribe');
+        })
+        .then(function () {
             langCallback('RUSSISCH');
             return waitFor(function () {
                 return writes['cpwStatus.0.Text'] && writes['cpwStatus.0.Text'].indexOf('CarPlay активен') >= 0;

@@ -43,45 +43,101 @@ function chunk(type, data) {
     return Buffer.concat([len, t, data, crcBuf]);
 }
 
+function signedDistRoundedRect(px, py, cx, cy, halfW, halfH, radius) {
+    var qx = Math.abs(px - cx) - (halfW - radius);
+    var qy = Math.abs(py - cy) - (halfH - radius);
+    var ox = Math.max(qx, 0);
+    var oy = Math.max(qy, 0);
+    return Math.sqrt(ox * ox + oy * oy) + Math.min(Math.max(qx, qy), 0) - radius;
+}
+
+function samplePixel(sx, sy, W, H) {
+    // 140x140 canvas with transparent outer margin (12px per side -> 116x116 rounded badge)
+    // so BMW iDrive 7 tile selection frame remains clearly visible around the icon.
+    var cx = W * 0.5;
+    var cy = H * 0.5;
+    var half = 58;
+    var radius = 20;
+    var sd = signedDistRoundedRect(sx, sy, cx, cy, half, half, radius);
+    if (sd > 0) {
+        return [0, 0, 0, 0];
+    }
+
+    // Dark BMW-style gradient inside the rounded badge
+    var ty = Math.max(0, Math.min(1, (sy - (cy - half)) / (half * 2)));
+    var r = 18 + ty * 14;
+    var g = 24 + ty * 18;
+    var b = 38 + ty * 26;
+
+    // Subtle light rim on the inner edge of the badge
+    if (sd > -1.4) {
+        r = 56;
+        g = 72;
+        b = 98;
+    }
+
+    // Scaled Wi-Fi symbol (~15% smaller than full-bleed version) centered inside the badge
+    var wcx = 70;
+    var wcy = 91;
+    var dx = sx - wcx;
+    var dy = sy - wcy;
+    var dist = Math.sqrt(dx * dx + dy * dy);
+    var inArcAngle = dy < -Math.abs(dx) * 0.72;
+
+    if (dist <= 6.4) {
+        r = 64; g = 196; b = 255;
+    } else if (inArcAngle) {
+        if ((dist >= 15.5 && dist <= 21.5) || (dist >= 29.0 && dist <= 35.0) || (dist >= 42.5 && dist <= 48.5)) {
+            r = 64; g = 196; b = 255;
+        }
+    }
+
+    return [r, g, b, 255];
+}
+
 function generateIcon(outPath) {
     var W = 140;
     var H = 140;
+    var SS = 4; // 4x4 supersampling for crisp anti-aliased edges
     var raw = Buffer.alloc(H * (1 + W * 4));
-    var cx = 70;
-    var cy = 94;
     var y;
     var x;
+    var sy;
+    var sx;
 
     for (y = 0; y < H; y += 1) {
         var rowOff = y * (1 + W * 4);
         raw[rowOff] = 0; // filter None
         for (x = 0; x < W; x += 1) {
             var p = rowOff + 1 + x * 4;
-            // Dark BMW-style gradient background
-            var r = 18 + Math.floor((y / H) * 14);
-            var g = 24 + Math.floor((y / H) * 18);
-            var b = 38 + Math.floor((y / H) * 26);
-            var a = 255;
-
-            var dx = x - cx;
-            var dy = y - cy;
-            var dist = Math.sqrt(dx * dx + dy * dy);
-            var inArcAngle = dy < -Math.abs(dx) * 0.72;
-
-            // Center dot
-            if (dist <= 7.5) {
-                r = 64; g = 196; b = 255;
-            } else if (inArcAngle) {
-                // Three Wi-Fi arcs
-                if ((dist >= 18 && dist <= 25) || (dist >= 34 && dist <= 41) || (dist >= 50 && dist <= 57)) {
-                    r = 64; g = 196; b = 255;
+            var rSum = 0;
+            var gSum = 0;
+            var bSum = 0;
+            var aSum = 0;
+            for (sy = 0; sy < SS; sy += 1) {
+                for (sx = 0; sx < SS; sx += 1) {
+                    var c = samplePixel(x + (sx + 0.5) / SS, y + (sy + 0.5) / SS, W, H);
+                    var wa = c[3] / 255;
+                    rSum += c[0] * wa;
+                    gSum += c[1] * wa;
+                    bSum += c[2] * wa;
+                    aSum += c[3];
                 }
             }
-
-            raw[p] = r;
-            raw[p + 1] = g;
-            raw[p + 2] = b;
-            raw[p + 3] = a;
+            var n = SS * SS;
+            var alpha = aSum / n;
+            if (alpha > 0.5) {
+                var aNorm = aSum / 255;
+                raw[p] = Math.min(255, Math.round(rSum / aNorm));
+                raw[p + 1] = Math.min(255, Math.round(gSum / aNorm));
+                raw[p + 2] = Math.min(255, Math.round(bSum / aNorm));
+                raw[p + 3] = Math.min(255, Math.round(alpha));
+            } else {
+                raw[p] = 0;
+                raw[p + 1] = 0;
+                raw[p + 2] = 0;
+                raw[p + 3] = 0;
+            }
         }
     }
 

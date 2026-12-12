@@ -64,11 +64,28 @@ function validate() {
 
     var pkg = readJson('apps/mgu_carplay_wifi/package/package.json');
     assert.strictEqual(pkg.name, 'mgu_carplay_wifi');
+    assert.strictEqual(pkg.version, appManifest.version, 'package.json version must match mgu-app.json');
     assert.ok(Array.isArray(pkg.mguHmi) && pkg.mguHmi.indexOf('ID7') >= 0 && pkg.mguHmi.indexOf('ID8') >= 0);
     assert.ok(Array.isArray(pkg.files) && pkg.files.indexOf('javascript') >= 0, 'package.json files[] must include javascript');
+    assert.ok(pkg.oapAppSettings && pkg.oapAppSettings.memoryThresholdKB >= 131072, 'memoryThresholdKB must be >= 131072');
+
+    var manifest = readJson('apps/mgu_carplay_wifi/package/manifest.json');
+    [
+        'de.bmw.infotainment.telematic.provisioning.Provisioning',
+        'de.bmw.infotainment.vehicle.Vehicle',
+        'de.bmw.infrastructure.EnvironmentalInformation',
+        'de.bmw.infotainment.certification.Certification',
+        'de.bmw.infotainment.telematic.oapcontroller.OAPController'
+    ].forEach(function (iface) {
+        assert.ok(manifest.proxies && manifest.proxies[iface], 'manifest.json missing required proxy ' + iface);
+    });
 
     var appSrc = fs.readFileSync(path.join(ROOT, 'apps/mgu_carplay_wifi/src/app.js'), 'utf8');
     assert.ok(appSrc.indexOf('class CarPlayWifiApp extends OnlineApp') >= 0, 'app.js must use class CarPlayWifiApp extends OnlineApp');
+    appManifest.modules.forEach(function (m) {
+        var modSrc = fs.readFileSync(path.join(ROOT, 'apps/mgu_carplay_wifi/' + m), 'utf8');
+        assert.strictEqual(/joynr/i.test(modSrc), false, m + ' must not mention joynr (breaks fastStart)');
+    });
 
     // 4. Zero BMW SDK files
     assert.ok(!fs.existsSync(path.join(ROOT, 'apps/mgu_carplay_wifi/package/node_modules/oap-sdk')), 'Must not ship oap-sdk');
